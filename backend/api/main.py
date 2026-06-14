@@ -16,7 +16,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from .models import DashboardEvent
-from .event_store import publish, get_history, subscribe
+from .event_store import publish, get_history, subscribe, register_room, get_room
 
 # ── Band base URL (stable, read once) ────────────────────────────────────────
 _BAND_REST = os.getenv("THENVOI_REST_URL", "https://app.band.ai/")
@@ -118,16 +118,69 @@ class ApprovalPayload(BaseModel):
 
 @app.post("/approve")
 async def approve(payload: ApprovalPayload):
-    """Called when human clicks APPROVE or REJECT on the dashboard."""
+    """Called when human clicks APPROVE or REJECT on the dashboard.
+    Publishes a local dashboard event AND sends the decision into the Band room
+    so SENTINEL can route GUARDIAN to execute or stand down.
+    """
+    import yaml as _yaml
+
     event = DashboardEvent(
         event_type="approved" if payload.decision == "APPROVE" else "rejected",
         agent="HUMAN",
         incident_id=payload.incident_id,
-        message=f"Human {payload.decision}D the containment plan.",
+        message=f"Human analyst {payload.decision}D the containment plan.",
         data={"decision": payload.decision},
     )
     publish(event)
-    return {"ok": True}
+
+    # Send the decision into the Band room so agents can act on it
+    room_id = get_room(payload.incident_id)
+    if not room_id:
+        log.warning("No Band room found for incident %s — skipping Band notification", payload.incident_id)
+        return {"ok": True, "band_notified": False}
+
+    cfg_path = os.path.join(os.path.dirname(__file__), "..", "..", "agent_config.yaml")
+    with open(cfg_path) as f:
+        cfg = _yaml.safe_load(f)
+
+    trigger_key  = cfg["skeptic"]["api_key"]
+    sentinel_id  = cfg["sentinel"]["agent_id"]
+    sentinel_handle = cfg["sentinel"]["handle"].lstrip("@")
+
+    if payload.decision == "APPROVE":
+        content = (
+            f"HUMAN APPROVED the containment plan for incident {payload.incident_id}. "
+            f"Execute all containment actions now."
+        )
+    else:
+        content = (
+            f"HUMAN REJECTED the containment plan for incident {payload.incident_id}. "
+            f"Do not execute. Incident remains open. Stand down."
+        )
+
+    base = _BAND_REST.rstrip("/")
+    headers = {"X-API-Key": trigger_key, "Content-Type": "application/json"}
+
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.post(
+                f"{base}/api/v1/agent/chats/{room_id}/messages",
+                json={
+                    "message": {
+                        "content": content,
+                        "mentions": [{"id": sentinel_id, "handle": sentinel_handle}],
+                    }
+                },
+                headers=headers,
+            ) as r:
+                body = await r.text()
+                log.info("Human decision sent to Band → %s: %s", r.status, body[:200])
+                if r.status not in (200, 201):
+                    log.warning("Band rejected human decision message (HTTP %s): %s", r.status, body[:300])
+    except Exception as e:
+        log.warning("Failed to send human decision to Band: %s", e)
+
+    return {"ok": True, "band_notified": room_id is not None}
 
 
 # ── History ───────────────────────────────────────────────────────────────────
@@ -203,6 +256,7 @@ async def trigger_alert(payload: TriggerPayload):
                 raise HTTPException(r.status, f"Band error creating room (HTTP {r.status}): {body[:400]}")
             room = _json.loads(body)
             room_id = room["data"]["id"]
+            register_room(incident_id, room_id)
 
         # 2. Add SENTINEL to the room (Agent API endpoint)
         async with session.post(

@@ -37,6 +37,7 @@ _KEYWORD_TO_EVENT = {
     "FORENSIC_REPORT::":    ("forensic_report",  "ORACLE"),
     "CONTAINMENT_PLAN::":   ("containment_plan", "GUARDIAN"),
     "SKEPTIC_VERDICT::":    ("skeptic_verdict",  "SKEPTIC"),
+    "EXECUTION_REPORT::":   ("execution_report", "GUARDIAN"),
 }
 _ALERT_ID_PATTERN = re.compile(r'"alert_id"\s*:\s*"([^"]+)"')
 _JSON_BLOCK_PATTERN = re.compile(r'\{[^{}]*(?:\{[^{}]*\}[^{}]*)?\}', re.DOTALL)
@@ -104,6 +105,7 @@ _REPORT_KEYWORDS = (
     "FORENSIC_REPORT::",
     "CONTAINMENT_PLAN::",
     "SKEPTIC_VERDICT::",
+    "EXECUTION_REPORT::",
 )
 
 # Phrases that indicate a follow-up/spam message with no new information.

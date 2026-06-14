@@ -14,10 +14,11 @@ export function ApprovalPanel({ events }: Props) {
   const [submitted, setSubmitted] = useState<'approved' | 'rejected' | null>(null)
   const [loading, setLoading] = useState(false)
 
-  const planEvent     = events.findLast(e => e.event_type === 'containment_plan' || e.event_type === 'human_approval_required')
-  const triageEvent   = events.findLast(e => e.event_type === 'triage_report')
-  const intelEvent    = events.findLast(e => e.event_type === 'threat_intel')
-  const resolution    = events.findLast(e => e.event_type === 'approved' || e.event_type === 'rejected')
+  const planEvent       = events.findLast(e => e.event_type === 'containment_plan' || e.event_type === 'human_approval_required')
+  const triageEvent     = events.findLast(e => e.event_type === 'triage_report')
+  const intelEvent      = events.findLast(e => e.event_type === 'threat_intel')
+  const resolution      = events.findLast(e => e.event_type === 'approved' || e.event_type === 'rejected')
+  const executionReport = events.findLast(e => e.event_type === 'execution_report')
 
   const handleDecision = async (decision: 'APPROVE' | 'REJECT') => {
     if (!planEvent) return
@@ -38,17 +39,76 @@ export function ApprovalPanel({ events }: Props) {
   // ── Post-decision screen ──────────────────────────────────────────────────
   if (resolution || submitted) {
     const isApproved = resolution?.event_type === 'approved' || submitted === 'approved'
+    const execData   = executionReport?.data as Record<string, unknown> | undefined
+
+    // INCIDENT CLOSED — execution complete
+    if (isApproved && executionReport) {
+      const actionsExecuted = (execData?.actions_executed as string[]) || []
+      return (
+        <div className="panel h-full flex flex-col overflow-hidden">
+          <div className="panel-title flex items-center gap-2">
+            <span className="text-green-400">🔒</span>
+            <span>INCIDENT CLOSED</span>
+            <span className="font-mono text-gray-600 text-xs ml-auto">{executionReport.incident_id}</span>
+          </div>
+          <div className="flex-1 overflow-y-auto space-y-3 pr-1">
+            <div className="bg-green-950 border border-green-700 rounded-lg p-3 text-center">
+              <div className="text-green-400 font-bold text-sm mb-1">CONTAINED</div>
+              <div className="text-green-200 text-xs leading-relaxed">{plain(execData?.summary)}</div>
+            </div>
+            {actionsExecuted.length > 0 && (
+              <div>
+                <div className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-1">Actions Executed</div>
+                <div className="space-y-1">
+                  {actionsExecuted.map((a, i) => (
+                    <div key={i} className="flex items-start gap-2 text-xs text-gray-300">
+                      <span className="text-green-500 flex-shrink-0 mt-0.5">✓</span>
+                      <span>{a}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            {execData?.regulatory_notifications_sent && (
+              <div className="bg-yellow-950 border border-yellow-800 rounded p-2">
+                <div className="text-yellow-400 text-xs font-bold mb-1">⚖️ Regulatory Notifications</div>
+                <div className="text-yellow-200 text-xs">{plain(execData.regulatory_notifications_sent)}</div>
+              </div>
+            )}
+            {execData?.nodes_isolated && (
+              <div className="text-gray-400 text-xs">
+                <span className="font-bold">Nodes isolated: </span>
+                <span className="font-mono text-red-300">{plain(execData.nodes_isolated)}</span>
+              </div>
+            )}
+          </div>
+        </div>
+      )
+    }
+
+    // APPROVED — waiting for GUARDIAN to execute
+    if (isApproved) {
+      return (
+        <div className="panel h-full flex flex-col items-center justify-center gap-3">
+          <div className="panel-title w-full text-center">👤 Analyst Decision</div>
+          <div className="text-3xl animate-pulse">⚡</div>
+          <div className="text-green-400 font-bold text-sm">Containment Authorised</div>
+          <div className="text-gray-400 text-xs text-center">
+            GUARDIAN is executing the containment plan…
+          </div>
+          <div className="text-gray-600 text-xs font-mono">{planEvent?.incident_id}</div>
+        </div>
+      )
+    }
+
+    // REJECTED
     return (
       <div className="panel h-full flex flex-col items-center justify-center gap-3">
         <div className="panel-title w-full text-center">👤 Analyst Decision</div>
-        <div className="text-5xl">{isApproved ? '✅' : '❌'}</div>
-        <div className={`text-base font-bold ${isApproved ? 'text-green-400' : 'text-red-400'}`}>
-          {isApproved ? 'Containment Authorised' : 'Plan Rejected'}
-        </div>
+        <div className="text-5xl">❌</div>
+        <div className="text-red-400 font-bold text-base">Plan Rejected</div>
         <div className="text-gray-400 text-xs text-center">
-          {isApproved
-            ? 'Agents are executing the containment plan.'
-            : 'Threat remains active. A new plan is needed.'}
+          Threat remains active. A new containment plan is needed.
         </div>
         <div className="text-gray-600 text-xs font-mono">{planEvent?.incident_id}</div>
       </div>

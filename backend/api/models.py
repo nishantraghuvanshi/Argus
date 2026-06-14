@@ -21,6 +21,7 @@ class DashboardEvent(BaseModel):
         "human_approval_required",
         "approved",
         "rejected",
+        "execution_report",
         "incident_closed",
         "agent_message",
     ]

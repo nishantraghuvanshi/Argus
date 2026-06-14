@@ -15,6 +15,17 @@ _events: dict[str, list[DashboardEvent]] = defaultdict(list)
 # Active SSE subscriber queues
 _subscribers: list[asyncio.Queue] = []
 
+# Band room_id for each incident — populated when /trigger fires
+_incident_rooms: dict[str, str] = {}
+
+
+def register_room(incident_id: str, room_id: str) -> None:
+    _incident_rooms[incident_id] = room_id
+
+
+def get_room(incident_id: str) -> str | None:
+    return _incident_rooms.get(incident_id)
+
 
 def publish(event: DashboardEvent) -> None:
     """Called by the agent hook — stores event and fans out to all SSE subscribers."""

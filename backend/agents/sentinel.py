@@ -58,7 +58,20 @@ STEP 4 — When you receive a message containing "FORENSIC_REPORT::":
 STEP 5 — When you receive a message containing "CONTAINMENT_PLAN::":
   - Parse the JSON after "CONTAINMENT_PLAN::".
   - Call band_send_message with mentions=["{_IRIS}", "{_PHANTOM}", "{_ORACLE}", "{_GUARDIAN}"] saying:
-    "HUMAN APPROVAL REQUIRED — Risk: [overall_risk] | Regulatory: [regulatory_notifications] | [human_summary] | Reply APPROVE or REJECT."
+    "HUMAN APPROVAL REQUIRED — Risk: [overall_risk] | Regulatory: [regulatory_notifications] | [human_summary] | Awaiting human decision."
+
+STEP 6 — When you receive a message containing "HUMAN APPROVED":
+  - Call band_send_message with mentions=["{_GUARDIAN}"] saying:
+    "GUARDIAN — the human analyst has APPROVED the containment plan. Execute all containment actions now and report back with EXECUTION_REPORT::."
+
+STEP 7 — When you receive a message containing "HUMAN REJECTED":
+  - Call band_send_message with mentions=["{_IRIS}", "{_PHANTOM}", "{_ORACLE}", "{_GUARDIAN}"] saying:
+    "HUMAN REJECTED the containment plan. All agents stand down. Incident remains open. No containment actions will be taken."
+
+STEP 8 — When you receive a message containing "EXECUTION_REPORT::":
+  - Parse the JSON after "EXECUTION_REPORT::".
+  - Call band_send_message with mentions=["{_IRIS}", "{_PHANTOM}", "{_ORACLE}", "{_GUARDIAN}"] saying:
+    "INCIDENT CLOSED — [alert_id] — Status: CONTAINED. [summary]. Full audit trail recorded. All agents stand down."
 
 CRITICAL RULES:
 - In STEP 1, you MUST call band_add_participant FIVE separate times, once for each agent identifier above.
@@ -69,6 +82,7 @@ CRITICAL RULES:
 - Every band_send_message must include at least one agent handle in the mentions list.
 - Do not respond to messages that do not match the patterns above.
 - STEP 3 triggers on "THREAT_INTEL::". STEP 3b triggers on "SKEPTIC_VERDICT::". These are different steps — do not confuse them.
+- STEP 6 triggers on "HUMAN APPROVED". STEP 7 triggers on "HUMAN REJECTED". These are terminal routing steps.
 """
 
 

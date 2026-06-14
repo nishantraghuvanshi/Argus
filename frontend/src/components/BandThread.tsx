@@ -20,8 +20,10 @@ const TYPE_LABELS: Record<string, string> = {
   forensic_report:         '🔬 FORENSIC_REPORT',
   containment_plan:        '🛡️ CONTAINMENT_PLAN',
   human_approval_required: '🔴 HUMAN APPROVAL REQUIRED',
-  approved:                '✅ APPROVED',
-  rejected:                '❌ REJECTED',
+  approved:                '✅ HUMAN APPROVED',
+  rejected:                '❌ HUMAN REJECTED',
+  execution_report:        '⚡ EXECUTION_REPORT',
+  incident_closed:         '🔒 INCIDENT CLOSED',
   alert_received:          '🚨 ALERT RECEIVED',
   agent_message:           '💬 MESSAGE',
 }
