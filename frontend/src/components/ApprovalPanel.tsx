@@ -11,7 +11,8 @@ function plain(text: unknown): string {
 }
 
 export function ApprovalPanel({ events }: Props) {
-  const [submitted, setSubmitted] = useState<'approved' | 'rejected' | null>(null)
+  // loading stays true after a successful POST until the SSE resolved event
+  // arrives and re-renders the panel — prevents a brief button flicker.
   const [loading, setLoading] = useState(false)
 
   const planEvent       = events.findLast(e => e.event_type === 'containment_plan' || e.event_type === 'human_approval_required')
@@ -28,20 +29,20 @@ export function ApprovalPanel({ events }: Props) {
         incident_id: planEvent.incident_id,
         decision,
       })
-      setSubmitted(decision === 'APPROVE' ? 'approved' : 'rejected')
+      // Keep loading=true — the incoming SSE approved/rejected event will
+      // transition the panel to the post-decision screen, hiding the buttons.
     } catch (err) {
       console.error('Approval failed', err)
-    } finally {
-      setLoading(false)
+      setLoading(false)  // only reset on error so the user can retry
     }
   }
 
-  // ── Post-decision screen ──────────────────────────────────────────────────
-  if (resolution || submitted) {
-    const isApproved = resolution?.event_type === 'approved' || submitted === 'approved'
+  // ── Post-decision screens ─────────────────────────────────────────────────
+  if (resolution) {
+    const isApproved = resolution.event_type === 'approved'
     const execData   = executionReport?.data as Record<string, unknown> | undefined
 
-    // INCIDENT CLOSED — execution complete
+    // INCIDENT CLOSED — GUARDIAN reported execution complete
     if (isApproved && executionReport) {
       const actionsExecuted = (execData?.actions_executed as string[]) || []
       return (
@@ -86,7 +87,7 @@ export function ApprovalPanel({ events }: Props) {
       )
     }
 
-    // APPROVED — waiting for GUARDIAN to execute
+    // APPROVED — waiting for GUARDIAN execution report
     if (isApproved) {
       return (
         <div className="panel h-full flex flex-col items-center justify-center gap-3">
@@ -126,7 +127,7 @@ export function ApprovalPanel({ events }: Props) {
             Waiting for agents to complete investigation…
           </div>
           <div className="text-gray-700 text-xs text-center">
-            APPROVE/REJECT buttons appear here<br/>once GUARDIAN has a containment plan.
+            APPROVE / REJECT buttons appear once<br />GUARDIAN submits a containment plan.
           </div>
         </div>
       </div>
@@ -134,18 +135,18 @@ export function ApprovalPanel({ events }: Props) {
   }
 
   // ── Active approval screen ────────────────────────────────────────────────
-  const d = planEvent.data as Record<string, unknown>
-  const severity  = plain((triageEvent?.data as Record<string, unknown>)?.severity || 'CRITICAL')
-  const actor     = plain((intelEvent?.data as Record<string, unknown>)?.threat_actor || 'Unknown threat actor')
-  const cve       = plain((intelEvent?.data as Record<string, unknown>)?.matched_cve || '')
-  const risk      = plain(d.overall_risk)
-  const summary   = plain(d.human_summary)
-  const regs      = plain(d.regulatory_notifications)
-  const actions   = (d.actions as Array<Record<string, unknown>>) || []
+  const d        = planEvent.data as Record<string, unknown>
+  const severity = plain((triageEvent?.data as Record<string, unknown>)?.severity || 'CRITICAL')
+  const actor    = plain((intelEvent?.data  as Record<string, unknown>)?.threat_actor || 'Unknown threat actor')
+  const cve      = plain((intelEvent?.data  as Record<string, unknown>)?.matched_cve  || '')
+  const risk     = plain(d.overall_risk)
+  const summary  = plain(d.human_summary)
+  const regs     = plain(d.regulatory_notifications)
+  const actions  = (d.actions as Array<Record<string, unknown>>) || []
 
-  const riskColor = risk === 'HIGH' ? 'text-red-400 bg-red-950 border-red-800' :
+  const riskColor = risk === 'HIGH'   ? 'text-red-400 bg-red-950 border-red-800' :
                     risk === 'MEDIUM' ? 'text-yellow-400 bg-yellow-950 border-yellow-800' :
-                    'text-green-400 bg-green-950 border-green-800'
+                                        'text-green-400 bg-green-950 border-green-800'
 
   return (
     <div className="panel h-full flex flex-col overflow-hidden">
@@ -157,17 +158,17 @@ export function ApprovalPanel({ events }: Props) {
 
       <div className="flex-1 overflow-y-auto space-y-3 pr-1">
 
-        {/* What happened — plain English */}
+        {/* What happened */}
         <div className="bg-gray-800 rounded-lg p-3">
           <div className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-1">🚨 What Happened</div>
           <div className="text-white text-xs leading-relaxed">
             A <span className="text-red-400 font-bold">{severity}</span> security incident was detected.
-            {actor !== 'UNKNOWN' && actor !== 'Unknown threat actor' &&
+            {actor !== 'UNKNOWN' && actor !== 'Unknown threat actor' && (
               <> Likely attacker: <span className="text-orange-400 font-bold">{actor}</span>.</>
-            }
-            {cve && cve !== 'NONE' &&
+            )}
+            {cve && cve !== 'NONE' && (
               <> Matched vulnerability: <span className="text-yellow-400 font-mono">{cve}</span>.</>
-            }
+            )}
           </div>
           {(triageEvent?.data as Record<string, unknown>)?.reasoning && (
             <div className="text-gray-400 text-xs mt-1 leading-relaxed">
@@ -176,7 +177,7 @@ export function ApprovalPanel({ events }: Props) {
           )}
         </div>
 
-        {/* What needs to happen */}
+        {/* Proposed response */}
         {summary && (
           <div className="bg-blue-950 border border-blue-800 rounded-lg p-3">
             <div className="text-blue-300 text-xs font-bold uppercase tracking-wider mb-1">🛡️ Proposed Response</div>
@@ -184,7 +185,7 @@ export function ApprovalPanel({ events }: Props) {
           </div>
         )}
 
-        {/* Actions list */}
+        {/* Actions */}
         {actions.length > 0 && (
           <div>
             <div className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-1">📋 Actions</div>
@@ -194,7 +195,7 @@ export function ApprovalPanel({ events }: Props) {
                   <span className={`px-1.5 py-0.5 rounded text-xs font-bold flex-shrink-0 ${
                     a.tier === 'T2' ? 'bg-red-900 text-red-300' :
                     a.tier === 'T1' ? 'bg-orange-900 text-orange-300' :
-                    'bg-green-900 text-green-300'
+                                      'bg-green-900 text-green-300'
                   }`}>{plain(a.tier)}</span>
                   <span className="text-gray-300 leading-relaxed">{plain(a.description)}</span>
                 </div>
@@ -217,7 +218,7 @@ export function ApprovalPanel({ events }: Props) {
         )}
       </div>
 
-      {/* Buttons */}
+      {/* Decision buttons */}
       <div className="flex gap-2 mt-3">
         <button
           onClick={() => handleDecision('APPROVE')}
