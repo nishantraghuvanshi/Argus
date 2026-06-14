@@ -285,13 +285,24 @@ async def trigger_alert(payload: TriggerPayload):
             if r.status not in (200, 201):
                 raise HTTPException(r.status, f"Band error sending alert (HTTP {r.status}): {body3[:400]}")
 
+    # Extract the "Detail :" line from the alert text for the dashboard feed
+    _detail_marker = "Detail    : "
+    _detail_pos = alert_text.find(_detail_marker)
+    _detail = alert_text[_detail_pos + len(_detail_marker):].strip() if _detail_pos >= 0 else ""
+
+    # Extract the node line too
+    _node_marker = "Node      : "
+    _node_pos = alert_text.find(_node_marker)
+    _node_end = alert_text.find("\n", _node_pos) if _node_pos >= 0 else -1
+    _node = alert_text[_node_pos + len(_node_marker):_node_end].strip() if _node_pos >= 0 else ""
+
     # Emit a dashboard event so the alert feed populates immediately
     publish(DashboardEvent(
         event_type="alert_received",
         agent="SIEM",
         incident_id=incident_id,
         message=f"Alert fired: {payload.scenario}",
-        data={"scenario": payload.scenario},
+        data={"scenario": payload.scenario, "detail": _detail, "node": _node},
     ))
 
     return {"ok": True, "incident_id": incident_id, "room_id": room_id}
