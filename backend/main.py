@@ -1,6 +1,6 @@
 """
 ARGUS — main runner.
-Starts all five agents concurrently. They connect to Band and wait for incidents.
+Starts all agents AND the FastAPI server in a single process / event loop.
 
 Run:  uv run python -m backend.main
 Stop: Ctrl+C
@@ -122,8 +122,24 @@ async def main() -> None:
         except Exception as e:
             logging.getLogger("backend").warning("%s stopped: %s", name, e)
 
-    print("[ARGUS]  Starting all agents...\n")
-    await asyncio.gather(*[run(name, agent) for name, agent in agents.items()])
+    # ── API server (uvicorn in the same event loop) ───────────────────────────
+    import uvicorn
+    from backend.api.main import app
+
+    port = int(os.getenv("PORT", "8000"))
+    api_config = uvicorn.Config(
+        app,
+        host="0.0.0.0",
+        port=port,
+        log_level="warning",
+    )
+    api_server = uvicorn.Server(api_config)
+
+    print(f"[ARGUS]  Starting all agents + API on port {port}...\n")
+    await asyncio.gather(
+        api_server.serve(),
+        *[run(name, agent) for name, agent in agents.items()],
+    )
 
 
 if __name__ == "__main__":
