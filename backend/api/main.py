@@ -112,6 +112,13 @@ app.add_middleware(
 )
 
 
+# ── Root ─────────────────────────────────────────────────────────────────────
+
+@app.get("/")
+async def root():
+    return {"service": "ARGUS SOC API", "status": "ok", "docs": "/docs"}
+
+
 # ── SSE stream ────────────────────────────────────────────────────────────────
 
 @app.get("/stream")
