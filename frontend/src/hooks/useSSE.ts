@@ -38,7 +38,9 @@ export function useSSE() {
     }
   }, [])
 
-  const clearEvents = () => setEvents([])
+  const removeIncident = (incidentId: string) => {
+    setEvents(prev => prev.filter(e => e.incident_id !== incidentId))
+  }
 
-  return { events, connected, apiBase: API_BASE, clearEvents }
+  return { events, connected, apiBase: API_BASE, removeIncident }
 }

@@ -86,10 +86,10 @@ def get_history(incident_id: str | None = None) -> list[DashboardEvent]:
     ]
 
 
-def reset() -> None:
-    """Wipe all events and room mappings. Called by the dashboard Reset button."""
-    _conn.execute("DELETE FROM events")
-    _conn.execute("DELETE FROM incident_rooms")
+def delete_incident(incident_id: str) -> None:
+    """Remove all data for a single incident — events and room mapping."""
+    _conn.execute("DELETE FROM events WHERE incident_id = ?", (incident_id,))
+    _conn.execute("DELETE FROM incident_rooms WHERE incident_id = ?", (incident_id,))
     _conn.commit()
 
 

@@ -10,22 +10,21 @@ import { BlastRadius } from './components/BlastRadius'
 import { ApprovalPanel } from './components/ApprovalPanel'
 
 export default function App() {
-  const { events, connected, clearEvents } = useSSE()
+  const { events, connected, removeIncident } = useSSE()
   const [activeIncidentId, setActiveIncidentId] = useState<string | null>(null)
-  const [resetting, setResetting] = useState(false)
 
   const API_BASE: string = import.meta.env.VITE_API_BASE || 'http://localhost:8000'
 
-  const handleReset = async () => {
-    setResetting(true)
+  const handleDeleteIncident = async (incidentId: string) => {
     try {
-      await axios.post(`${API_BASE}/reset`)
-      clearEvents()
-      setActiveIncidentId(null)
+      await axios.delete(`${API_BASE}/incidents/${incidentId}`)
+      removeIncident(incidentId)
+      if (activeIncidentId === incidentId) {
+        const remaining = incidents.filter(id => id !== incidentId)
+        setActiveIncidentId(remaining.length > 0 ? remaining[remaining.length - 1] : null)
+      }
     } catch (err) {
-      console.error('Reset failed', err)
-    } finally {
-      setResetting(false)
+      console.error('Delete incident failed', err)
     }
   }
 
@@ -81,16 +80,8 @@ export default function App() {
 
         <div className="flex items-center gap-3">
           <AlertTrigger />
-          <button
-            onClick={handleReset}
-            disabled={resetting}
-            title="Clear all incidents and reset the dashboard"
-            className="flex items-center gap-1.5 bg-gray-800 hover:bg-gray-700 disabled:opacity-50 border border-gray-600 text-gray-400 hover:text-white text-xs font-bold px-3 py-2 rounded transition-colors"
-          >
-            {resetting ? '⏳' : '↺'} Reset
-          </button>
 
-          {/* Incident selector tabs */}
+          {/* Incident tabs — each has an × to remove that incident */}
           {incidents.length > 0 && (
             <div className="flex items-center gap-1">
               <span className="text-xs text-gray-600 mr-1">INCIDENT</span>
@@ -98,20 +89,30 @@ export default function App() {
                 const isActive   = activeIncidentId === id
                 const isResolved = resolvedIncidents.has(id)
                 return (
-                  <button
-                    key={id}
-                    onClick={() => setActiveIncidentId(id)}
-                    className={`text-xs font-mono px-2.5 py-1 rounded border transition-colors ${
-                      isActive
-                        ? 'bg-yellow-950 border-yellow-600 text-yellow-300'
-                        : 'bg-gray-800 border-gray-600 text-gray-400 hover:bg-gray-700 hover:text-gray-300'
-                    }`}
-                  >
-                    {id}
-                    {isResolved && (
-                      <span className="ml-1 text-green-500">✓</span>
-                    )}
-                  </button>
+                  <div key={id} className="flex items-center">
+                    <button
+                      onClick={() => setActiveIncidentId(id)}
+                      className={`text-xs font-mono pl-2.5 pr-1 py-1 rounded-l border-y border-l transition-colors ${
+                        isActive
+                          ? 'bg-yellow-950 border-yellow-600 text-yellow-300'
+                          : 'bg-gray-800 border-gray-600 text-gray-400 hover:bg-gray-700 hover:text-gray-300'
+                      }`}
+                    >
+                      {id}
+                      {isResolved && <span className="ml-1 text-green-500">✓</span>}
+                    </button>
+                    <button
+                      onClick={() => handleDeleteIncident(id)}
+                      title={`Remove ${id}`}
+                      className={`text-xs px-1.5 py-1 rounded-r border-y border-r transition-colors ${
+                        isActive
+                          ? 'bg-yellow-950 border-yellow-600 text-yellow-600 hover:text-red-400'
+                          : 'bg-gray-800 border-gray-600 text-gray-600 hover:text-red-400 hover:bg-gray-700'
+                      }`}
+                    >
+                      ×
+                    </button>
+                  </div>
                 )
               })}
             </div>

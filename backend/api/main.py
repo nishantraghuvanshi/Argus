@@ -16,7 +16,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from .models import DashboardEvent
-from .event_store import publish, get_history, subscribe, register_room, get_room, reset as reset_store
+from .event_store import publish, get_history, subscribe, register_room, get_room, delete_incident
 
 # ── Band base URL (stable, read once) ────────────────────────────────────────
 _BAND_REST = os.getenv("THENVOI_REST_URL", "https://app.band.ai/")
@@ -225,14 +225,13 @@ async def history(incident_id: str | None = None):
     return [e.model_dump() for e in get_history(incident_id)]
 
 
-@app.post("/reset")
-async def reset_dashboard():
-    """Wipe all stored events and room mappings.
-    The frontend calls this when the analyst clicks Reset — clears the SQLite
-    DB so the next SSE reconnect replays an empty history.
+@app.delete("/incidents/{incident_id}")
+async def remove_incident(incident_id: str):
+    """Delete all data for a single incident — events and room mapping.
+    Called when the analyst clicks × on an incident tab.
     """
-    reset_store()
-    return {"ok": True}
+    delete_incident(incident_id)
+    return {"ok": True, "deleted": incident_id}
 
 
 @app.get("/health")
