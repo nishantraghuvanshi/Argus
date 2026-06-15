@@ -107,15 +107,15 @@ def get_llm(agent_name: str | None = None):
 
     featherless_model = os.getenv(
         f"FEATHERLESS_MODEL_{agent_name.upper()}" if agent_name else "FEATHERLESS_MODEL",
-        os.getenv("FEATHERLESS_MODEL", "Qwen/Qwen2.5-72B-Instruct"),
+        os.getenv("FEATHERLESS_MODEL", "Qwen/Qwen2.5-14B-Instruct"),
     )
 
     primary = _FallbackChatOpenAI(
         model=featherless_model,
         base_url="https://api.featherless.ai/v1",
         api_key=os.getenv("FEATHERLESS_API_KEY", "placeholder"),
-        max_retries=2,
-        timeout=120,
+        max_retries=1,   # 2 attempts × 30s = 60s max before fallback
+        timeout=30,
         disable_streaming="tool_calling",
     )
 
@@ -126,7 +126,7 @@ def get_llm(agent_name: str | None = None):
             model=os.getenv("AIML_MODEL", "gpt-4o-mini"),
             base_url="https://api.aimlapi.com/v1",
             api_key=os.getenv("AIML_API_KEY"),
-            max_retries=2,
+            max_retries=1,
         ))
 
     if os.getenv("GOOGLE_API_KEY"):
