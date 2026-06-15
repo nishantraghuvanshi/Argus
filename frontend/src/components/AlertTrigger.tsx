@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import axios from 'axios'
 
-const API_BASE = 'http://localhost:8000'
+const API_BASE: string = import.meta.env.VITE_API_BASE || 'http://localhost:8000'
 
 const SCENARIOS = [
   { id: 'volt_typhoon',  label: '⚡ Volt Typhoon — vLLM RCE',      color: 'text-red-400'    },

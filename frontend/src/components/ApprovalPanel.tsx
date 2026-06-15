@@ -4,7 +4,7 @@ import type { DashboardEvent } from '../hooks/useSSE'
 
 interface Props { events: DashboardEvent[] }
 
-const API_BASE = 'http://localhost:8000'
+const API_BASE: string = import.meta.env.VITE_API_BASE || 'http://localhost:8000'
 
 function plain(text: unknown): string {
   return String(text || '').trim()

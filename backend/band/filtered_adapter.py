@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import re
 from collections import defaultdict
 from datetime import datetime, timezone, timedelta
@@ -30,7 +31,7 @@ logger = logging.getLogger(__name__)
 # When a structured report passes through the adapter, fire a non-blocking POST
 # to the local FastAPI dashboard. Failure is silently swallowed — never blocks agents.
 
-_DASHBOARD_URL = "http://localhost:8000/events"
+_DASHBOARD_URL = os.getenv("DASHBOARD_URL", "http://localhost:8000/events")
 _KEYWORD_TO_EVENT = {
     "TRIAGE_REPORT::":      ("triage_report",    "IRIS"),
     "THREAT_INTEL::":       ("threat_intel",     "PHANTOM"),

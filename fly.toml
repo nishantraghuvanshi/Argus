@@ -1,0 +1,35 @@
+# Fly.io deployment config for ARGUS backend
+# Deploy: fly launch --no-deploy, then fly deploy
+# Docs: https://fly.io/docs/reference/configuration/
+
+app = "argus-soc"
+primary_region = "sin"   # Singapore — closest to India
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  DASHBOARD_URL = "http://localhost:8000/events"
+
+# Never let the machine stop — agents need persistent WebSocket connections to Band
+[http_service]
+  internal_port     = 8000
+  force_https       = true
+  auto_stop_machines  = false
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [http_service.concurrency]
+    type       = "connections"
+    hard_limit = 50
+    soft_limit = 25
+
+[[vm]]
+  size   = "shared-cpu-1x"
+  memory = "512mb"
+
+# Persistent volume for SQLite (survives container restarts)
+# Run once: fly volumes create argus_data --size 1 --region sin
+[[mounts]]
+  source      = "argus_data"
+  destination = "/data"

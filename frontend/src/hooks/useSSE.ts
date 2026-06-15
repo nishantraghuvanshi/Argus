@@ -9,9 +9,9 @@ export interface DashboardEvent {
   message: string
 }
 
-// Direct FastAPI URL — bypass Vite proxy for SSE (long-lived connections
-// don't work reliably through Vite's proxy without extra config).
-const API_BASE = 'http://localhost:8000'
+// VITE_API_BASE is set at build time for production deployments.
+// Falls back to localhost for local dev.
+const API_BASE: string = import.meta.env.VITE_API_BASE || 'http://localhost:8000'
 
 export function useSSE() {
   const [events, setEvents] = useState<DashboardEvent[]>([])
