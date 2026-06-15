@@ -174,6 +174,9 @@ class FilteredLangGraphAdapter(LangGraphAdapter):
         # Band re-delivers messages when the processed-ack fails. Without this
         # guard, PHANTOM (and other agents) call the LLM and re-send their
         # report for every re-delivery, flooding the room.
+        # IMPORTANT: we add the ID now but REMOVE it on exception so that
+        # genuine LLM failures can be retried by Band — only successful
+        # processing locks out re-delivery.
         if msg.id in self._processed_msg_ids:
             logger.info("Skipping re-delivered message %s in room %s", msg.id[:8], room_id)
             return
@@ -234,12 +237,18 @@ class FilteredLangGraphAdapter(LangGraphAdapter):
                 break  # only one keyword per message
 
         # ── Fresh, unique message — delegate to LangGraph ─────────────────
-        await super().on_message(
-            msg,
-            tools,
-            history,
-            participants_msg,
-            contacts_msg,
-            is_session_bootstrap=is_session_bootstrap,
-            room_id=room_id,
-        )
+        try:
+            await super().on_message(
+                msg,
+                tools,
+                history,
+                participants_msg,
+                contacts_msg,
+                is_session_bootstrap=is_session_bootstrap,
+                room_id=room_id,
+            )
+        except Exception:
+            # LLM or tool call failed — remove the message ID so Band can
+            # re-deliver and the agent gets another chance to process it.
+            self._processed_msg_ids.discard(msg.id)
+            raise
