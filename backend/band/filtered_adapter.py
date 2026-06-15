@@ -143,11 +143,15 @@ class FilteredLangGraphAdapter(LangGraphAdapter):
         self._cutoff = startup_time.astimezone(timezone.utc) - timedelta(
             seconds=_STALE_GRACE_SECONDS
         )
-        # {room_id: set of "KEYWORD::alert_id"} — dedup store per room
+        # {room_id: set of "KEYWORD::alert_id"} — dedup store for structured reports
         self._seen: dict[str, set[str]] = defaultdict(set)
-        # {room_id: incident_id} — canonical incident for each room, set from
-        # the first SIEM alert message so later agents can't override it
+        # {room_id: incident_id} — canonical incident for each room
         self._room_incident: dict[str, str] = {}
+        # Global set of already-processed Band message IDs.
+        # Prevents retry storms where Band re-delivers the same routing message
+        # (e.g. SENTINEL→PHANTOM) repeatedly after ack failures, causing the
+        # agent to call the LLM and re-send its report many times.
+        self._processed_msg_ids: set[str] = set()
 
         logger.info(
             "FilteredLangGraphAdapter: dropping messages created before %s",
@@ -165,6 +169,15 @@ class FilteredLangGraphAdapter(LangGraphAdapter):
         is_session_bootstrap: bool,
         room_id: str,
     ) -> None:
+
+        # ── Guard 0: message-ID dedup ─────────────────────────────────────
+        # Band re-delivers messages when the processed-ack fails. Without this
+        # guard, PHANTOM (and other agents) call the LLM and re-send their
+        # report for every re-delivery, flooding the room.
+        if msg.id in self._processed_msg_ids:
+            logger.info("Skipping re-delivered message %s in room %s", msg.id[:8], room_id)
+            return
+        self._processed_msg_ids.add(msg.id)
 
         # ── Guard 1: stale timestamp ──────────────────────────────────────
         msg_time = msg.created_at
