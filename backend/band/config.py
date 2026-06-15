@@ -31,16 +31,48 @@ load_dotenv()
 _ROOT = Path(__file__).resolve().parents[2]   # argus/
 
 def load_cfg() -> dict:
+    """Load agent_config.yaml if it exists; return empty dict otherwise."""
     path = _ROOT / "agent_config.yaml"
+    if not path.exists():
+        return {}
     with open(path) as f:
-        return yaml.safe_load(f)
+        return yaml.safe_load(f) or {}
+
 
 def agent_creds(name: str) -> tuple[str, str]:
+    """Return (agent_id, api_key).
+    Env vars <NAME>_AGENT_ID / <NAME>_API_KEY take precedence over the yaml
+    file, so production deployments never need agent_config.yaml on disk.
+    """
+    prefix = name.upper()
+    agent_id = os.getenv(f"{prefix}_AGENT_ID")
+    api_key  = os.getenv(f"{prefix}_API_KEY")
+    if agent_id and api_key:
+        return agent_id, api_key
     cfg = load_cfg()
+    if name not in cfg:
+        raise RuntimeError(
+            f"No credentials for agent '{name}'. "
+            f"Set {prefix}_AGENT_ID and {prefix}_API_KEY env vars, "
+            "or provide agent_config.yaml."
+        )
     return cfg[name]["agent_id"], cfg[name]["api_key"]
 
+
 def agent_handle(name: str) -> str:
+    """Return the agent handle (without leading @).
+    Env var <NAME>_HANDLE takes precedence over agent_config.yaml.
+    """
+    prefix = name.upper()
+    handle = os.getenv(f"{prefix}_HANDLE")
+    if handle:
+        return handle.lstrip("@")
     cfg = load_cfg()
+    if name not in cfg:
+        raise RuntimeError(
+            f"No handle for agent '{name}'. "
+            f"Set {prefix}_HANDLE env var, or provide agent_config.yaml."
+        )
     return cfg[name]["handle"].lstrip("@")
 
 WS_URL   = os.getenv("THENVOI_WS_URL",  "wss://app.band.ai/api/v1/socket/websocket")

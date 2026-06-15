@@ -21,6 +21,39 @@ from .event_store import publish, get_history, subscribe, register_room, get_roo
 # ── Band base URL (stable, read once) ────────────────────────────────────────
 _BAND_REST = os.getenv("THENVOI_REST_URL", "https://app.band.ai/")
 
+
+def _agent_cfg(name: str) -> dict[str, str]:
+    """Return agent credentials from env vars, falling back to agent_config.yaml.
+    Env vars: <NAME>_AGENT_ID, <NAME>_API_KEY, <NAME>_HANDLE.
+    """
+    import yaml as _yaml
+    from pathlib import Path
+
+    prefix = name.upper()
+    agent_id = os.getenv(f"{prefix}_AGENT_ID")
+    api_key  = os.getenv(f"{prefix}_API_KEY")
+    handle   = os.getenv(f"{prefix}_HANDLE", "")
+
+    if agent_id and api_key:
+        return {"agent_id": agent_id, "api_key": api_key, "handle": handle.lstrip("@")}
+
+    # Fallback: local agent_config.yaml (dev only)
+    cfg_path = Path(__file__).resolve().parents[2] / "agent_config.yaml"
+    if cfg_path.exists():
+        with open(cfg_path) as f:
+            cfg = _yaml.safe_load(f) or {}
+        if name in cfg:
+            return {
+                "agent_id": cfg[name]["agent_id"],
+                "api_key":  cfg[name]["api_key"],
+                "handle":   cfg[name]["handle"].lstrip("@"),
+            }
+
+    raise RuntimeError(
+        f"No credentials for agent '{name}'. "
+        f"Set {prefix}_AGENT_ID, {prefix}_API_KEY, {prefix}_HANDLE env vars."
+    )
+
 # Pre-built alert payloads
 _SCENARIOS = {
     "volt_typhoon": (
@@ -122,8 +155,6 @@ async def approve(payload: ApprovalPayload):
     Publishes a local dashboard event AND sends the decision into the Band room
     so SENTINEL can route GUARDIAN to execute or stand down.
     """
-    import yaml as _yaml
-
     event = DashboardEvent(
         event_type="approved" if payload.decision == "APPROVE" else "rejected",
         agent="HUMAN",
@@ -139,13 +170,11 @@ async def approve(payload: ApprovalPayload):
         log.warning("No Band room found for incident %s — skipping Band notification", payload.incident_id)
         return {"ok": True, "band_notified": False}
 
-    cfg_path = os.path.join(os.path.dirname(__file__), "..", "..", "agent_config.yaml")
-    with open(cfg_path) as f:
-        cfg = _yaml.safe_load(f)
-
-    trigger_key  = cfg["skeptic"]["api_key"]
-    sentinel_id  = cfg["sentinel"]["agent_id"]
-    sentinel_handle = cfg["sentinel"]["handle"].lstrip("@")
+    skeptic  = _agent_cfg("skeptic")
+    sentinel = _agent_cfg("sentinel")
+    trigger_key     = skeptic["api_key"]
+    sentinel_id     = sentinel["agent_id"]
+    sentinel_handle = sentinel["handle"]
 
     if payload.decision == "APPROVE":
         content = (
@@ -198,11 +227,20 @@ async def health():
 @app.get("/debug/env")
 async def debug_env():
     """Check which credentials the server can see — safe to call during dev."""
+    agents = ["sentinel", "iris", "phantom", "oracle", "guardian", "skeptic"]
+    agent_status = {}
+    for a in agents:
+        p = a.upper()
+        has_id  = bool(os.getenv(f"{p}_AGENT_ID"))
+        has_key = bool(os.getenv(f"{p}_API_KEY"))
+        has_hdl = bool(os.getenv(f"{p}_HANDLE"))
+        agent_status[a] = "OK" if (has_id and has_key and has_hdl) else f"MISSING({'+'.join(k for k,v in [('ID',has_id),('KEY',has_key),('HDL',has_hdl)] if not v)})"
     return {
-        "BAND_HUMAN_API_KEY": "SET" if os.getenv("BAND_HUMAN_API_KEY") else "MISSING",
-        "SENTINEL_AGENT_ID":  os.getenv("SENTINEL_AGENT_ID", "MISSING"),
-        "LLM_PROVIDER":       os.getenv("LLM_PROVIDER", "MISSING"),
-        "FEATHERLESS_API_KEY":"SET" if os.getenv("FEATHERLESS_API_KEY") else "MISSING",
+        "LLM_PROVIDER":        os.getenv("LLM_PROVIDER", "MISSING"),
+        "GROQ_API_KEY":        "SET" if os.getenv("GROQ_API_KEY") else "MISSING",
+        "FEATHERLESS_API_KEY": "SET" if os.getenv("FEATHERLESS_API_KEY") else "MISSING",
+        "AIML_API_KEY":        "SET" if os.getenv("AIML_API_KEY") else "MISSING",
+        "agents":              agent_status,
     }
 
 
@@ -220,20 +258,15 @@ async def trigger_alert(payload: TriggerPayload):
     The Human API requires Enterprise; the Agent API does not.
     """
     import json as _json
-    import yaml as _yaml
 
     if payload.scenario not in _SCENARIOS:
         raise HTTPException(400, f"Unknown scenario. Choose: {list(_SCENARIOS)}")
 
-    # Load agent credentials from config file
-    cfg_path = os.path.join(os.path.dirname(__file__), "..", "..", "agent_config.yaml")
-    with open(cfg_path) as f:
-        cfg = _yaml.safe_load(f)
-
-    # Use SKEPTIC as the "SIEM simulator" trigger agent
-    trigger_key = cfg["skeptic"]["api_key"]
-    sentinel_id = cfg["sentinel"]["agent_id"]
-    sentinel_handle = cfg["sentinel"]["handle"].lstrip("@")
+    skeptic  = _agent_cfg("skeptic")
+    sentinel = _agent_cfg("sentinel")
+    trigger_key     = skeptic["api_key"]
+    sentinel_id     = sentinel["agent_id"]
+    sentinel_handle = sentinel["handle"]
 
     incident_id, alert_text = _SCENARIOS[payload.scenario]
     # Agent API uses same X-API-Key header as agent connections
