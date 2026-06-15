@@ -55,7 +55,7 @@ export function ThreatIntelPanel({ events }: Props) {
             <div className={`text-xs font-bold mb-1 ${v.attribution_holds ? 'text-green-400' : 'text-yellow-400'}`}>
               🔎 SKEPTIC — {v.attribution_holds ? 'ATTRIBUTION CONFIRMED' : 'ATTRIBUTION CONTESTED'}
             </div>
-            {v.counter_evidence && (
+            {!!v.counter_evidence && (
               <div className="text-xs text-gray-300 leading-relaxed">{String(v.counter_evidence)}</div>
             )}
           </div>

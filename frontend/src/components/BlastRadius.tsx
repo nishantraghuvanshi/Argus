@@ -43,15 +43,15 @@ export function BlastRadius({ events }: Props) {
             ))}
           </div>
         </div>
-        {d.lateral_movement_risk && (
+        {!!d.lateral_movement_risk && (
           <div className="bg-red-950 border border-red-800 rounded p-2">
             <div className="text-red-400 text-xs font-bold">⚠️ Lateral Movement Risk: HIGH</div>
           </div>
         )}
-        {d.blast_radius_summary && (
+        {!!d.blast_radius_summary && (
           <div className="text-gray-300 text-xs leading-relaxed">{String(d.blast_radius_summary)}</div>
         )}
-        {d.attack_timeline && (
+        {!!d.attack_timeline && (
           <div>
             <div className="text-gray-500 text-xs mb-1">Timeline</div>
             <div className="text-gray-300 text-xs">{String(d.attack_timeline)}</div>

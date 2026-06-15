@@ -70,13 +70,13 @@ export function ApprovalPanel({ events }: Props) {
                 </div>
               </div>
             )}
-            {execData?.regulatory_notifications_sent && (
+            {!!execData?.regulatory_notifications_sent && (
               <div className="bg-yellow-950 border border-yellow-800 rounded p-2">
                 <div className="text-yellow-400 text-xs font-bold mb-1">⚖️ Regulatory Notifications</div>
                 <div className="text-yellow-200 text-xs">{plain(execData.regulatory_notifications_sent)}</div>
               </div>
             )}
-            {execData?.nodes_isolated && (
+            {!!execData?.nodes_isolated && (
               <div className="text-gray-400 text-xs">
                 <span className="font-bold">Nodes isolated: </span>
                 <span className="font-mono text-red-300">{plain(execData.nodes_isolated)}</span>
@@ -170,7 +170,7 @@ export function ApprovalPanel({ events }: Props) {
               <> Matched vulnerability: <span className="text-yellow-400 font-mono">{cve}</span>.</>
             )}
           </div>
-          {(triageEvent?.data as Record<string, unknown>)?.reasoning && (
+          {!!(triageEvent?.data as Record<string, unknown>)?.reasoning && (
             <div className="text-gray-400 text-xs mt-1 leading-relaxed">
               {plain((triageEvent!.data as Record<string, unknown>).reasoning)}
             </div>
