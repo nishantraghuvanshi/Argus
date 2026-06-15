@@ -38,5 +38,7 @@ export function useSSE() {
     }
   }, [])
 
-  return { events, connected, apiBase: API_BASE }
+  const clearEvents = () => setEvents([])
+
+  return { events, connected, apiBase: API_BASE, clearEvents }
 }

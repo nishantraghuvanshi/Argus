@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import axios from 'axios'
 import { useSSE } from './hooks/useSSE'
 import { AlertTrigger } from './components/AlertTrigger'
 import { AlertFeed } from './components/AlertFeed'
@@ -9,8 +10,24 @@ import { BlastRadius } from './components/BlastRadius'
 import { ApprovalPanel } from './components/ApprovalPanel'
 
 export default function App() {
-  const { events, connected } = useSSE()
+  const { events, connected, clearEvents } = useSSE()
   const [activeIncidentId, setActiveIncidentId] = useState<string | null>(null)
+  const [resetting, setResetting] = useState(false)
+
+  const API_BASE: string = import.meta.env.VITE_API_BASE || 'http://localhost:8000'
+
+  const handleReset = async () => {
+    setResetting(true)
+    try {
+      await axios.post(`${API_BASE}/reset`)
+      clearEvents()
+      setActiveIncidentId(null)
+    } catch (err) {
+      console.error('Reset failed', err)
+    } finally {
+      setResetting(false)
+    }
+  }
 
   // Unique incident IDs in arrival order (only from alert_received events)
   const incidents = useMemo(() => {
@@ -64,6 +81,14 @@ export default function App() {
 
         <div className="flex items-center gap-3">
           <AlertTrigger />
+          <button
+            onClick={handleReset}
+            disabled={resetting}
+            title="Clear all incidents and reset the dashboard"
+            className="flex items-center gap-1.5 bg-gray-800 hover:bg-gray-700 disabled:opacity-50 border border-gray-600 text-gray-400 hover:text-white text-xs font-bold px-3 py-2 rounded transition-colors"
+          >
+            {resetting ? '⏳' : '↺'} Reset
+          </button>
 
           {/* Incident selector tabs */}
           {incidents.length > 0 && (
