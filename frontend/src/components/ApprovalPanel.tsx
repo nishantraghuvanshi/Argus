@@ -168,8 +168,6 @@ export function ApprovalPanel({ events }: Props) {
   const regs    = plain(pd.regulatory_notifications || '')
   const actions = (pd.actions as Array<Record<string, unknown>>) || []
 
-  const sevColor = severity === 'CRITICAL' ? 'text-red-400' : severity === 'HIGH' ? 'text-orange-400' :
-                   severity === 'MEDIUM'   ? 'text-yellow-400' : 'text-gray-300'
   const riskBorder = risk === 'HIGH'   ? 'border-red-700 bg-red-950 text-red-300' :
                      risk === 'MEDIUM' ? 'border-yellow-700 bg-yellow-950 text-yellow-300' :
                      risk === 'LOW'    ? 'border-green-700 bg-green-950 text-green-300' :
