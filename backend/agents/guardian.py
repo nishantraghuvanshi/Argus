@@ -19,7 +19,7 @@ Respond with a SINGLE band_send_message to @{_SENTINEL} containing:
 
 CONTAINMENT_PLAN::
 {{
-  "alert_id": "<copy the exact alert ID from the message, e.g. INC-4821>",
+  "alert_id": "<copy the exact alert ID from SENTINEL's message above>",
   "actions": [
     {{
       "action_id": "ACT-001",

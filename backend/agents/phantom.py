@@ -15,7 +15,7 @@ Your message must contain this JSON block followed by a one-line summary:
 
 THREAT_INTEL::
 {{
-  "alert_id": "<copy the exact alert ID from the message, e.g. INC-4821>",
+  "alert_id": "<copy the exact alert ID from the message above>",
   "matched_cve": "CVE-XXXX-XXXXX or NONE",
   "matched_technique": "TXXXX.XXX or NONE",
   "threat_actor": "<actor or UNKNOWN>",

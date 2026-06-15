@@ -15,7 +15,7 @@ Your message must contain exactly this JSON block followed by a one-line human s
 
 TRIAGE_REPORT::
 {{
-  "alert_id": "<copy the exact alert ID from the message, e.g. INC-4821>",
+  "alert_id": "<copy the exact alert ID from the message above>",
   "severity": "CRITICAL|HIGH|MEDIUM|LOW",
   "false_positive": true or false,
   "asset_type": "OT|IT|UNKNOWN",

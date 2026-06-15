@@ -41,7 +41,8 @@ _KEYWORD_TO_EVENT = {
     "EXECUTION_REPORT::":   ("execution_report", "GUARDIAN"),
 }
 _ALERT_ID_PATTERN = re.compile(r'"alert_id"\s*:\s*"([^"]+)"')
-_JSON_BLOCK_PATTERN = re.compile(r'\{[^{}]*(?:\{[^{}]*\}[^{}]*)?\}', re.DOTALL)
+# Matches bare incident IDs in message text, e.g. "[INC-4822]" or "INC-4822"
+_INC_ID_PATTERN   = re.compile(r'\bINC-\d+\b')
 
 
 async def _emit_event(event_type: str, agent: str, incident_id: str,
@@ -62,18 +63,31 @@ async def _emit_event(event_type: str, agent: str, incident_id: str,
         pass  # dashboard down or not running — never block agents
 
 
-def _try_emit(content: str) -> None:
-    """Parse content for a structured keyword and emit asynchronously."""
+def _try_emit(content: str, room_incident: str | None = None) -> None:
+    """Parse content for a structured keyword and emit asynchronously.
+
+    room_incident: the canonical incident ID for this room, derived from the
+    initial SIEM alert. If the JSON's alert_id differs (agents sometimes copy
+    the wrong example), override it so the event reaches the right dashboard panel.
+    """
     for keyword, (event_type, agent) in _KEYWORD_TO_EVENT.items():
         if keyword in content:
-            # Extract alert_id
+            # Extract alert_id from the JSON block
             m = _ALERT_ID_PATTERN.search(content)
             incident_id = m.group(1) if m else "UNKNOWN"
+            # If the room's canonical incident is known and differs, prefer it.
+            # This corrects agents that echo the prompt example (e.g. "INC-4821")
+            # instead of the actual incident ID.
+            if room_incident and incident_id != room_incident:
+                logger.info(
+                    "Correcting mismatched alert_id '%s' → '%s' for dashboard event",
+                    incident_id, room_incident,
+                )
+                incident_id = room_incident
             # Extract JSON block
             json_start = content.find(keyword) + len(keyword)
             json_str = content[json_start:].strip()
             try:
-                # Find the JSON object
                 brace_start = json_str.find("{")
                 if brace_start >= 0:
                     depth, end = 0, brace_start
@@ -90,7 +104,6 @@ def _try_emit(content: str) -> None:
                     data = {}
             except Exception:
                 data = {}
-            # Extract summary line
             summary = ""
             if "SUMMARY:" in content:
                 summary = content.split("SUMMARY:")[-1].strip().split("\n")[0]
@@ -132,6 +145,9 @@ class FilteredLangGraphAdapter(LangGraphAdapter):
         )
         # {room_id: set of "KEYWORD::alert_id"} — dedup store per room
         self._seen: dict[str, set[str]] = defaultdict(set)
+        # {room_id: incident_id} — canonical incident for each room, set from
+        # the first SIEM alert message so later agents can't override it
+        self._room_incident: dict[str, str] = {}
 
         logger.info(
             "FilteredLangGraphAdapter: dropping messages created before %s",
@@ -169,6 +185,16 @@ class FilteredLangGraphAdapter(LangGraphAdapter):
         # Assign content once here — used by all guards below
         content = msg.content or ""
 
+        # ── Track canonical incident ID for this room ─────────────────────
+        # The first INC-XXXX we see in any message for this room is authoritative.
+        # Subsequent structured reports may echo the wrong example from their
+        # prompt; we use this room-level ID to correct them in _try_emit.
+        if room_id not in self._room_incident:
+            inc_match = _INC_ID_PATTERN.search(content)
+            if inc_match:
+                self._room_incident[room_id] = inc_match.group(0)
+                logger.info("Room %s mapped to incident %s", room_id[:8], inc_match.group(0))
+
         # ── Guard 2: spam follow-up messages ─────────────────────────────
         content_lower = content.lower()
         if any(phrase in content_lower for phrase in _SPAM_PHRASES):
@@ -191,7 +217,7 @@ class FilteredLangGraphAdapter(LangGraphAdapter):
                     )
                     return  # drop silently — zero tokens consumed
                 self._seen[room_id].add(dedup_key)
-                _try_emit(content)   # fire dashboard event (non-blocking)
+                _try_emit(content, room_incident=self._room_incident.get(room_id))
                 break  # only one keyword per message
 
         # ── Fresh, unique message — delegate to LangGraph ─────────────────

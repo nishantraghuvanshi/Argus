@@ -18,7 +18,7 @@ Your message must contain this JSON block followed by a one-line summary:
 
 SKEPTIC_VERDICT::
 {{
-  "alert_id": "<copy the exact alert ID from the message, e.g. INC-4821>",
+  "alert_id": "<copy the exact alert ID from the message above>",
   "attribution_holds": true or false,
   "counter_evidence": "<specific evidence that contradicts PHANTOM's attribution, or 'No credible alternative found' if attribution holds>",
   "final_confidence": 0.00,

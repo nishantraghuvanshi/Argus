@@ -41,7 +41,7 @@ Your message must contain this JSON block followed by a one-line summary:
 
 FORENSIC_REPORT::
 {{
-  "alert_id": "<copy the exact alert ID from the message, e.g. INC-4821>",
+  "alert_id": "<copy the exact alert ID from SENTINEL's message above>",
   "attack_timeline": "<chronological sequence>",
   "affected_nodes": "<comma-separated node IDs>",
   "affected_customers": "<comma-separated customer names>",
