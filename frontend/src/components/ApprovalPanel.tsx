@@ -18,6 +18,8 @@ export function ApprovalPanel({ events }: Props) {
   const planEvent       = events.findLast(e => e.event_type === 'containment_plan' || e.event_type === 'human_approval_required')
   const triageEvent     = events.findLast(e => e.event_type === 'triage_report')
   const intelEvent      = events.findLast(e => e.event_type === 'threat_intel')
+  const forensicEvent   = events.findLast(e => e.event_type === 'forensic_report')
+  const verdictEvent    = events.findLast(e => e.event_type === 'skeptic_verdict')
   const resolution      = events.findLast(e => e.event_type === 'approved' || e.event_type === 'rejected')
   const executionReport = events.findLast(e => e.event_type === 'execution_report')
 
@@ -135,18 +137,46 @@ export function ApprovalPanel({ events }: Props) {
   }
 
   // ── Active approval screen ────────────────────────────────────────────────
-  const d        = planEvent.data as Record<string, unknown>
-  const severity = plain((triageEvent?.data as Record<string, unknown>)?.severity || 'CRITICAL')
-  const actor    = plain((intelEvent?.data  as Record<string, unknown>)?.threat_actor || 'Unknown threat actor')
-  const cve      = plain((intelEvent?.data  as Record<string, unknown>)?.matched_cve  || '')
-  const risk     = plain(d.overall_risk)
-  const summary  = plain(d.human_summary)
-  const regs     = plain(d.regulatory_notifications)
-  const actions  = (d.actions as Array<Record<string, unknown>>) || []
+  // Pull from every pipeline stage so the panel is complete even when
+  // GUARDIAN's JSON is sparse.
+  const td = (triageEvent?.data   || {}) as Record<string, unknown>
+  const id = (intelEvent?.data    || {}) as Record<string, unknown>
+  const fd = (forensicEvent?.data || {}) as Record<string, unknown>
+  const vd = (verdictEvent?.data  || {}) as Record<string, unknown>
+  const pd = (planEvent.data      || {}) as Record<string, unknown>
 
-  const riskColor = risk === 'HIGH'   ? 'text-red-400 bg-red-950 border-red-800' :
-                    risk === 'MEDIUM' ? 'text-yellow-400 bg-yellow-950 border-yellow-800' :
-                                        'text-green-400 bg-green-950 border-green-800'
+  const severity  = plain(td.severity  || 'UNKNOWN')
+  const actor     = plain(id.threat_actor || '')
+  const cve       = plain(id.matched_cve  || '')
+  const technique = plain(id.matched_technique || '')
+  const attackDesc= plain(id.attack_description || '')
+  const reasoning = plain(td.reasoning || '')
+  const confidence= td.confidence ? (parseFloat(plain(td.confidence)) * 100).toFixed(0) : null
+
+  const affectedNodes     = plain(fd.affected_nodes || '')
+  const affectedCustomers = plain(fd.affected_customers || '')
+  const lateralRisk       = Boolean(fd.lateral_movement_risk)
+  const timeline          = plain(fd.attack_timeline || '')
+  const blastSummary      = plain(fd.blast_radius_summary || '')
+
+  const verdictHolds   = Boolean(vd.attribution_holds)
+  const counterEvidence= plain(vd.counter_evidence || '')
+  const finalConf      = vd.final_confidence ? (parseFloat(plain(vd.final_confidence)) * 100).toFixed(0) : null
+
+  const risk    = plain(pd.overall_risk || '')
+  const summary = plain(pd.human_summary || '')
+  const regs    = plain(pd.regulatory_notifications || '')
+  const actions = (pd.actions as Array<Record<string, unknown>>) || []
+
+  const sevColor = severity === 'CRITICAL' ? 'text-red-400' : severity === 'HIGH' ? 'text-orange-400' :
+                   severity === 'MEDIUM'   ? 'text-yellow-400' : 'text-gray-300'
+  const riskBorder = risk === 'HIGH'   ? 'border-red-700 bg-red-950 text-red-300' :
+                     risk === 'MEDIUM' ? 'border-yellow-700 bg-yellow-950 text-yellow-300' :
+                     risk === 'LOW'    ? 'border-green-700 bg-green-950 text-green-300' :
+                                         'border-gray-700 bg-gray-800 text-gray-300'
+
+  const nodeList     = affectedNodes.split(',').map(s => s.trim()).filter(Boolean)
+  const customerList = affectedCustomers.split(',').map(s => s.trim()).filter(Boolean)
 
   return (
     <div className="panel h-full flex flex-col overflow-hidden">
@@ -156,40 +186,82 @@ export function ApprovalPanel({ events }: Props) {
         <span className="font-mono text-gray-600 text-xs ml-auto">{planEvent.incident_id}</span>
       </div>
 
-      <div className="flex-1 overflow-y-auto space-y-3 pr-1">
+      <div className="flex-1 overflow-y-auto space-y-2.5 pr-1">
 
-        {/* What happened */}
-        <div className="bg-gray-800 rounded-lg p-3">
-          <div className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-1">🚨 What Happened</div>
-          <div className="text-white text-xs leading-relaxed">
-            A <span className="text-red-400 font-bold">{severity}</span> security incident was detected.
-            {actor !== 'UNKNOWN' && actor !== 'Unknown threat actor' && (
-              <> Likely attacker: <span className="text-orange-400 font-bold">{actor}</span>.</>
-            )}
-            {cve && cve !== 'NONE' && (
-              <> Matched vulnerability: <span className="text-yellow-400 font-mono">{cve}</span>.</>
-            )}
+        {/* ── TRIAGE SUMMARY ─────────────────────────── */}
+        <div className="bg-gray-800 rounded-lg p-2.5">
+          <div className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-1.5">🚨 Incident</div>
+          <div className="flex flex-wrap gap-1.5 items-center mb-1.5">
+            <span className={`text-xs font-bold px-2 py-0.5 rounded ${
+              severity === 'CRITICAL' ? 'bg-red-900 text-red-300' :
+              severity === 'HIGH'     ? 'bg-orange-900 text-orange-300' :
+              severity === 'MEDIUM'   ? 'bg-yellow-900 text-yellow-300' :
+                                        'bg-gray-700 text-gray-300'
+            }`}>{severity}</span>
+            {confidence && <span className="text-gray-500 text-xs">{confidence}% confidence</span>}
+            {risk && <span className={`text-xs px-2 py-0.5 rounded border font-bold ${riskBorder}`}>Risk: {risk}</span>}
           </div>
-          {!!(triageEvent?.data as Record<string, unknown>)?.reasoning && (
-            <div className="text-gray-400 text-xs mt-1 leading-relaxed">
-              {plain((triageEvent!.data as Record<string, unknown>).reasoning)}
-            </div>
-          )}
+          {reasoning && <p className="text-gray-300 text-xs leading-relaxed">{reasoning}</p>}
         </div>
 
-        {/* Proposed response */}
-        {summary && (
-          <div className="bg-blue-950 border border-blue-800 rounded-lg p-3">
-            <div className="text-blue-300 text-xs font-bold uppercase tracking-wider mb-1">🛡️ Proposed Response</div>
-            <div className="text-blue-100 text-xs leading-relaxed">{summary}</div>
+        {/* ── THREAT INTEL ───────────────────────────── */}
+        {(actor || cve || attackDesc) && (
+          <div className="bg-gray-800 rounded-lg p-2.5 space-y-1.5">
+            <div className="text-gray-400 text-xs font-bold uppercase tracking-wider">🎯 Threat Intelligence</div>
+            <div className="flex flex-wrap gap-1.5">
+              {actor && actor !== 'UNKNOWN' && (
+                <span className="bg-purple-900 text-purple-200 text-xs px-2 py-0.5 rounded">{actor}</span>
+              )}
+              {cve && cve !== 'NONE' && (
+                <span className="bg-red-900 text-red-200 text-xs font-mono px-2 py-0.5 rounded">{cve}</span>
+              )}
+              {technique && technique !== 'NONE' && (
+                <span className="bg-orange-900 text-orange-200 text-xs font-mono px-2 py-0.5 rounded">{technique}</span>
+              )}
+            </div>
+            {verdictEvent && (
+              <div className={`text-xs px-2 py-1 rounded ${verdictHolds ? 'bg-green-950 text-green-300' : 'bg-yellow-950 text-yellow-300'}`}>
+                SKEPTIC: {verdictHolds ? '✓ Attribution confirmed' : `⚠ Contested${finalConf ? ` (${finalConf}% confidence)` : ''}`}
+                {!verdictHolds && counterEvidence && <div className="text-gray-400 mt-0.5 line-clamp-1">{counterEvidence}</div>}
+              </div>
+            )}
+            {attackDesc && <p className="text-gray-400 text-xs leading-relaxed">{attackDesc}</p>}
           </div>
         )}
 
-        {/* Actions */}
-        {actions.length > 0 && (
-          <div>
-            <div className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-1">📋 Actions</div>
-            <div className="space-y-1">
+        {/* ── BLAST RADIUS ───────────────────────────── */}
+        {(nodeList.length > 0 || customerList.length > 0 || blastSummary) && (
+          <div className="bg-gray-800 rounded-lg p-2.5 space-y-1.5">
+            <div className="text-gray-400 text-xs font-bold uppercase tracking-wider">🗺️ Blast Radius</div>
+            {nodeList.length > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {nodeList.map((n, i) => (
+                  <span key={i} className="bg-red-950 text-red-300 border border-red-800 text-xs font-mono px-1.5 py-0.5 rounded">{n}</span>
+                ))}
+              </div>
+            )}
+            {customerList.length > 0 && (
+              <div className="text-xs text-gray-300">
+                <span className="text-gray-500">Customers: </span>{customerList.join(', ')}
+              </div>
+            )}
+            {lateralRisk && (
+              <div className="text-red-400 text-xs font-bold">⚠ Lateral movement risk</div>
+            )}
+            {blastSummary && <p className="text-gray-400 text-xs leading-relaxed">{blastSummary}</p>}
+            {timeline && <p className="text-gray-500 text-xs leading-relaxed">{timeline}</p>}
+          </div>
+        )}
+
+        {/* ── CONTAINMENT PLAN ───────────────────────── */}
+        <div className="bg-blue-950 border border-blue-800 rounded-lg p-2.5 space-y-1.5">
+          <div className="text-blue-300 text-xs font-bold uppercase tracking-wider">🛡️ Containment Plan</div>
+          {summary
+            ? <p className="text-blue-100 text-xs leading-relaxed">{summary}</p>
+            : <p className="text-blue-300 text-xs italic opacity-70">Contain and isolate affected nodes, re-route active workloads to clean infrastructure.</p>
+          }
+          {actions.length > 0 && (
+            <div className="space-y-1 pt-1">
               {actions.map((a, i) => (
                 <div key={i} className="flex items-start gap-2 text-xs">
                   <span className={`px-1.5 py-0.5 rounded text-xs font-bold flex-shrink-0 ${
@@ -197,42 +269,38 @@ export function ApprovalPanel({ events }: Props) {
                     a.tier === 'T1' ? 'bg-orange-900 text-orange-300' :
                                       'bg-green-900 text-green-300'
                   }`}>{plain(a.tier)}</span>
-                  <span className="text-gray-300 leading-relaxed">{plain(a.description)}</span>
+                  <span className="text-blue-200 leading-relaxed">{plain(a.description)}</span>
                 </div>
               ))}
             </div>
-          </div>
-        )}
-
-        {/* Risk + Regulatory */}
-        <div className="flex gap-2">
-          <div className={`flex-shrink-0 px-3 py-1 rounded border text-xs font-bold ${riskColor}`}>
-            Risk: {risk}
-          </div>
+          )}
         </div>
+
+        {/* ── REGULATORY ─────────────────────────────── */}
         {regs && (
           <div className="bg-yellow-950 border border-yellow-800 rounded p-2">
-            <div className="text-yellow-400 text-xs font-bold mb-1">⚖️ Legal / Regulatory</div>
+            <div className="text-yellow-400 text-xs font-bold mb-1">⚖️ Regulatory</div>
             <div className="text-yellow-200 text-xs leading-relaxed">{regs}</div>
           </div>
         )}
+
       </div>
 
       {/* Decision buttons */}
-      <div className="flex gap-2 mt-3">
+      <div className="flex gap-2 mt-2.5">
         <button
           onClick={() => handleDecision('APPROVE')}
           disabled={loading}
-          className="flex-1 bg-green-700 hover:bg-green-600 disabled:opacity-50 text-white text-sm font-bold py-3 rounded-lg transition-colors"
+          className="flex-1 bg-green-700 hover:bg-green-600 disabled:opacity-50 text-white text-sm font-bold py-2.5 rounded-lg transition-colors"
         >
-          {loading ? '⏳ Sending…' : '✅ Approve Containment'}
+          {loading ? '⏳ Sending…' : '✅ Approve'}
         </button>
         <button
           onClick={() => handleDecision('REJECT')}
           disabled={loading}
-          className="flex-1 bg-red-800 hover:bg-red-700 disabled:opacity-50 text-white text-sm font-bold py-3 rounded-lg transition-colors"
+          className="flex-1 bg-red-800 hover:bg-red-700 disabled:opacity-50 text-white text-sm font-bold py-2.5 rounded-lg transition-colors"
         >
-          {loading ? '⏳ Sending…' : '❌ Reject Plan'}
+          {loading ? '⏳ Sending…' : '❌ Reject'}
         </button>
       </div>
     </div>
