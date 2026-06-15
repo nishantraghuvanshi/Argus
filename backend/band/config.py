@@ -1,18 +1,13 @@
 """
 Shared Band agent config and LLM provider factory.
 
-Set LLM_PROVIDER in .env to switch all agents at once:
-  LLM_PROVIDER=groq        (default — free, fast, no billing needed)
-  LLM_PROVIDER=gemini      (Google AI Studio key)
-  LLM_PROVIDER=featherless (hackathon partner, $25 credits)
-  LLM_PROVIDER=aiml        (hackathon partner, $10 credits)
+Primary provider is always Featherless. On any failure (rate limit, timeout,
+bad response) the call automatically falls through the chain:
 
-Per-agent overrides (optional — for partner prize routing):
-  LLM_PROVIDER_IRIS=aiml
-  LLM_PROVIDER_PHANTOM=featherless
-  LLM_PROVIDER_ORACLE=featherless
-  LLM_PROVIDER_GUARDIAN=groq
-  LLM_PROVIDER_SENTINEL=groq
+  Featherless → AIML API → Gemini → Groq
+
+Only providers whose API keys are set are included in the fallback chain.
+Per-agent model overrides: FEATHERLESS_MODEL_<NAME> (e.g. FEATHERLESS_MODEL_IRIS)
 """
 from __future__ import annotations
 import os
@@ -80,56 +75,86 @@ REST_URL = os.getenv("THENVOI_REST_URL", "https://app.band.ai/")
 
 # ── LLM provider factory ──────────────────────────────────────────────────────
 
-DEFAULT_PROVIDER = os.getenv("LLM_PROVIDER", "groq")
+import logging as _logging
+_llm_log = _logging.getLogger(__name__)
 
 
 def get_llm(agent_name: str | None = None):
     """
-    Return a LangChain BaseChatModel for the given agent (or the default).
-    Provider is resolved from LLM_PROVIDER_<AGENT_NAME> first, then LLM_PROVIDER.
+    Return a Featherless LLM with automatic fallbacks: Featherless → AIML → Gemini → Groq.
+
+    LangGraph calls llm.bind_tools(tools) when building the react agent. We
+    override bind_tools in a ChatOpenAI subclass to assemble a
+    RunnableWithFallbacks — every provider has tools bound before the chain
+    is formed, so all four can call tools. Only providers whose API keys are
+    set are included in the fallback chain.
     """
-    provider = DEFAULT_PROVIDER
-    if agent_name:
-        provider = os.getenv(f"LLM_PROVIDER_{agent_name.upper()}", DEFAULT_PROVIDER)
+    from langchain_openai import ChatOpenAI
+    from pydantic import PrivateAttr
 
-    if provider == "groq":
-        from langchain_groq import ChatGroq
-        model = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
-        # max_retries=3: Groq SDK retries 429s with exponential backoff,
-        # respecting the Retry-After header. Prevents the retry storm where
-        # Band re-delivers messages while Groq is rate-limited.
-        return ChatGroq(model=model, api_key=os.getenv("GROQ_API_KEY"), max_retries=3)
+    class _FallbackChatOpenAI(ChatOpenAI):
+        """ChatOpenAI that falls back to other providers on any exception."""
+        _fb: list = PrivateAttr(default_factory=list)
 
-    elif provider == "gemini":
-        from langchain_google_genai import ChatGoogleGenerativeAI
-        model = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
-        return ChatGoogleGenerativeAI(model=model, google_api_key=os.getenv("GOOGLE_API_KEY"))
+        def bind_tools(self, tools, **kwargs):
+            bound = super().bind_tools(tools, **kwargs)
+            if not self._fb:
+                return bound
+            return bound.with_fallbacks(
+                [f.bind_tools(tools, **kwargs) for f in self._fb],
+                exceptions_to_handle=(Exception,),
+            )
 
-    elif provider == "featherless":
-        from langchain_openai import ChatOpenAI
-        model = os.getenv("FEATHERLESS_MODEL", "Qwen/Qwen2.5-72B-Instruct")
-        return ChatOpenAI(
-            model=model,
-            base_url="https://api.featherless.ai/v1",
-            api_key=os.getenv("FEATHERLESS_API_KEY", "placeholder"),
-            max_retries=3,
-            timeout=120,   # 72B cold start can take up to 90s on first request
-        )
+    featherless_model = os.getenv(
+        f"FEATHERLESS_MODEL_{agent_name.upper()}" if agent_name else "FEATHERLESS_MODEL",
+        os.getenv("FEATHERLESS_MODEL", "Qwen/Qwen2.5-72B-Instruct"),
+    )
 
-    elif provider == "aiml":
-        from langchain_openai import ChatOpenAI
-        model = os.getenv("AIML_MODEL", "gpt-4o-mini")
-        return ChatOpenAI(
-            model=model,
+    primary = _FallbackChatOpenAI(
+        model=featherless_model,
+        base_url="https://api.featherless.ai/v1",
+        api_key=os.getenv("FEATHERLESS_API_KEY", "placeholder"),
+        max_retries=2,
+        timeout=120,
+        disable_streaming="tool_calling",
+    )
+
+    fallbacks = []
+
+    if os.getenv("AIML_API_KEY"):
+        fallbacks.append(ChatOpenAI(
+            model=os.getenv("AIML_MODEL", "gpt-4o-mini"),
             base_url="https://api.aimlapi.com/v1",
-            api_key=os.getenv("AIML_API_KEY", "placeholder"),
-        )
+            api_key=os.getenv("AIML_API_KEY"),
+            max_retries=2,
+        ))
 
-    else:
-        raise ValueError(
-            f"Unknown LLM_PROVIDER '{provider}'. "
-            "Choose: groq, gemini, featherless, aiml"
-        )
+    if os.getenv("GOOGLE_API_KEY"):
+        from langchain_google_genai import ChatGoogleGenerativeAI
+        fallbacks.append(ChatGoogleGenerativeAI(
+            model=os.getenv("GEMINI_MODEL", "gemini-2.0-flash"),
+            google_api_key=os.getenv("GOOGLE_API_KEY"),
+        ))
+
+    if os.getenv("GROQ_API_KEY"):
+        from langchain_groq import ChatGroq
+        fallbacks.append(ChatGroq(
+            model=os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"),
+            api_key=os.getenv("GROQ_API_KEY"),
+            max_retries=2,
+            disable_streaming="tool_calling",
+        ))
+
+    primary._fb = fallbacks
+
+    _llm_log.info(
+        "LLM chain for %s: featherless(%s)%s",
+        agent_name or "default",
+        featherless_model,
+        (" → " + " → ".join(type(f).__name__ for f in fallbacks)) if fallbacks else "",
+    )
+
+    return primary
 
 
 # ── Band session config ───────────────────────────────────────────────────────
