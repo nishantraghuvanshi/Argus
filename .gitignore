@@ -12,3 +12,8 @@ wheels/
 # Secrets — never commit these
 .env
 agent_config.yaml
+
+# Local SQLite runtime data (production uses /data/events.db on a volume)
+events.db
+events.db-shm
+events.db-wal
