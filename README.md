@@ -143,14 +143,12 @@ cp .env.example .env
 THENVOI_REST_URL=https://app.band.ai/
 THENVOI_WS_URL=wss://app.band.ai/api/v1/socket/websocket
 
-# LLM provider (pick one: groq | gemini | featherless | aiml)
-LLM_PROVIDER=groq
+# LLM provider — set LLM_PROVIDER once for all agents (default: groq).
+#   groq | featherless | gemini | aiml
+# Override per agent with LLM_PROVIDER_<AGENT> (e.g. LLM_PROVIDER_SENTINEL=featherless).
+# Only the selected provider's key is required.
+#LLM_PROVIDER=groq
 GROQ_API_KEY=your_groq_key
-
-# Optional per-agent LLM overrides
-# LLM_PROVIDER_IRIS=aiml
-# LLM_PROVIDER_PHANTOM=featherless
-# LLM_PROVIDER_ORACLE=featherless
 FEATHERLESS_API_KEY=your_featherless_key
 AIML_API_KEY=your_aiml_key
 GOOGLE_API_KEY=your_gemini_key
@@ -174,18 +172,17 @@ iris:
 
 ### 3. Run
 
-Three terminals:
+Two terminals — `backend.main` runs the six agents **and** the FastAPI API in a single process:
 
 ```bash
-# Terminal 1 — all six agents
+# Terminal 1 — all six agents + the FastAPI dashboard API (port 8000)
 uv run python -m backend.main
 
-# Terminal 2 — FastAPI dashboard backend
-uv run python -m backend.api.main
-
-# Terminal 3 — React frontend
+# Terminal 2 — React frontend
 cd frontend && npm run dev
 ```
+
+(To run the API without the agents, use `uv run python -m backend.api.main`.)
 
 Open [http://localhost:5173](http://localhost:5173), click **Fire Alert**, select a scenario.
 
@@ -245,7 +242,7 @@ Or import via the Vercel dashboard: set root to `argus/frontend`, add `VITE_API_
 
 | Variable | Where | Description |
 |---|---|---|
-| `LLM_PROVIDER` | Backend | `groq` / `featherless` / `aiml` / `gemini` |
+| `LLM_PROVIDER` | Backend | Provider for all agents (default `groq`): `groq`/`featherless`/`gemini`/`aiml`. Per-agent override: `LLM_PROVIDER_<AGENT>`. Set the matching `*_API_KEY` |
 | `GROQ_API_KEY` | Backend | Groq API key |
 | `FEATHERLESS_API_KEY` | Backend | Featherless AI key |
 | `AIML_API_KEY` | Backend | AI/ML API key |
